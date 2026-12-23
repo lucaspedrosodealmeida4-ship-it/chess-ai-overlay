@@ -6,8 +6,9 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
 import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -17,155 +18,137 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
-import java.io.File
-import java.io.FileOutputStream
 
+/**
+ * Continuous, user-authorized screen stream.
+ * Frames are consumed in memory and never written as screenshots.
+ * Chess-piece recognition and move analysis are separate, not implemented here.
+ */
 class ScreenCaptureService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var reader: ImageReader? = null
-    private var display: android.hardware.display.VirtualDisplay? = null
-    private var finished = false
+    private var display: VirtualDisplay? = null
+    private var stopped = false
+    private var frameCount = 0L
+    private var lastChangeAt = 0L
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopCapture()
+            return START_NOT_STICKY
+        }
         createChannel()
         val notification = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Chess AI • Capturando tela")
-                .setContentText("Captura iniciada com sua autorização.")
+                .setContentTitle("Chess AI • Professor ao vivo")
+                .setContentText("Captura contínua ativa; nenhum print é salvo.")
                 .setOngoing(true).build()
         } else {
             Notification.Builder(this).setSmallIcon(android.R.drawable.ic_menu_camera)
-                .setContentTitle("Chess AI • Capturando tela").setOngoing(true).build()
+                .setContentTitle("Chess AI • Professor ao vivo").setOngoing(true).build()
         }
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
-        }
+        } else startForeground(NOTIFICATION_ID, notification)
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
-        val data = if (Build.VERSION.SDK_INT >= 33) {
-            intent?.getParcelableExtra(EXTRA_DATA, Intent::class.java)
-        } else {
+        val data = if (Build.VERSION.SDK_INT >= 33) intent?.getParcelableExtra(EXTRA_DATA, Intent::class.java)
+        else {
             @Suppress("DEPRECATION")
             intent?.getParcelableExtra(EXTRA_DATA)
         }
         if (resultCode == 0 || data == null) {
-            finishWithError("Autorização de captura inválida. Tente novamente.")
+            stopCapture()
             return START_NOT_STICKY
         }
         try {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projection = manager.getMediaProjection(resultCode, data)
             projection?.registerCallback(object : MediaProjection.Callback() {
-                override fun onStop() { cleanup(); stopSelf() }
+                override fun onStop() { stopCapture() }
             }, handler)
-            beginCapture()
-        } catch (e: Exception) {
-            finishWithError("Falha ao iniciar captura: ${e.message ?: "erro desconhecido"}")
+            beginStream()
+        } catch (_: Exception) {
+            stopCapture()
         }
         return START_NOT_STICKY
     }
 
-    private fun beginCapture() {
+    private fun beginStream() {
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
         (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
-        val width = metrics.widthPixels
-        val height = metrics.heightPixels
-        val density = metrics.densityDpi
-        if (width <= 0 || height <= 0) {
-            finishWithError("Não foi possível detectar o tamanho da tela.")
+        if (metrics.widthPixels <= 0 || metrics.heightPixels <= 0) {
+            stopCapture()
             return
         }
-
-        reader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 3)
+        reader = ImageReader.newInstance(metrics.widthPixels, metrics.heightPixels,
+            android.graphics.PixelFormat.RGBA_8888, 3)
         reader?.setOnImageAvailableListener({ source ->
-            if (finished) return@setOnImageAvailableListener
-            val image = try { source.acquireLatestImage() } catch (_: Exception) { null }
-            if (image == null) return@setOnImageAvailableListener
+            if (stopped) return@setOnImageAvailableListener
+            var image: Image? = null
             try {
-                val plane = image.planes[0]
-                val pixelStride = plane.pixelStride
-                val rowPadding = plane.rowStride - pixelStride * width
-                val paddedWidth = width + rowPadding / pixelStride
-                val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-                padded.copyPixelsFromBuffer(plane.buffer)
-                val bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
-                padded.recycle()
-                val file = File(cacheDir, "chess-screen.png")
-                FileOutputStream(file).use { out ->
-                    if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
-                        throw IllegalStateException("Não foi possível salvar a imagem.")
+                image = source.acquireLatestImage()
+                if (image != null) {
+                    // Consume each newest frame in memory. No PNG/JPEG or screenshot file is created.
+                    frameCount++
+                    val now = System.currentTimeMillis()
+                    if (now - lastChangeAt >= 1000) {
+                        lastChangeAt = now
+                        val update = Intent(ACTION_STREAM_STATUS).setPackage(packageName)
+                            .putExtra(EXTRA_FRAME_COUNT, frameCount)
+                        sendBroadcast(update)
                     }
                 }
-                bitmap.recycle()
-                finishWithImage(file.absolutePath)
-            } catch (e: Exception) {
-                finishWithError("Erro ao processar imagem: ${e.message ?: "falha desconhecida"}")
+            } catch (_: Exception) {
+                // Ignore a dropped frame; the next frame will be consumed.
             } finally {
-                image.close()
+                image?.close()
             }
         }, handler)
 
         display = projection?.createVirtualDisplay(
-            "ChessScanner", width, height, density,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            reader?.surface, null, handler
+            "ChessLiveStream", metrics.widthPixels, metrics.heightPixels, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, handler
         )
-        if (display == null) finishWithError("O Android não conseguiu criar a tela virtual.")
-        // Some devices deliver the first frame slowly; the listener waits for an actual frame.
-        handler.postDelayed({
-            if (!finished) finishWithError("A captura demorou demais. Tente novamente e mantenha a tela visível.")
-        }, 5000)
+        if (display == null) stopCapture()
+        else sendBroadcast(Intent(ACTION_STREAM_STATUS).setPackage(packageName).putExtra(EXTRA_ACTIVE, true))
     }
 
-    private fun finishWithImage(path: String) {
-        if (finished) return
-        finished = true
-        val preview = Intent(this, ScannerPreviewActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra("capture_path", path)
-        startActivity(preview)
-        cleanup()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private fun finishWithError(message: String) {
-        if (finished) return
-        finished = true
-        val preview = Intent(this, ScannerPreviewActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            .putExtra("capture_error", message)
-        startActivity(preview)
-        cleanup()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
-    }
-
-    private fun cleanup() {
+    private fun stopCapture() {
+        if (stopped) return
+        stopped = true
         runCatching { display?.release() }; display = null
         runCatching { reader?.setOnImageAvailableListener(null, null) }
         runCatching { reader?.close() }; reader = null
         runCatching { projection?.stop() }; projection = null
+        sendBroadcast(Intent(ACTION_STREAM_STATUS).setPackage(packageName).putExtra(EXTRA_ACTIVE, false))
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE) else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        stopSelf()
     }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(NotificationChannel(CHANNEL, "Captura de tela", NotificationManager.IMPORTANCE_LOW))
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, "Professor ao vivo", NotificationManager.IMPORTANCE_LOW))
         }
     }
 
-    override fun onDestroy() { cleanup(); super.onDestroy() }
+    override fun onDestroy() { stopCapture(); super.onDestroy() }
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "result_data"
+        const val ACTION_STOP = "com.chessoverlay.STOP_LIVE_CAPTURE"
+        const val ACTION_STREAM_STATUS = "com.chessoverlay.LIVE_STREAM_STATUS"
+        const val EXTRA_ACTIVE = "active"
+        const val EXTRA_FRAME_COUNT = "frame_count"
         private const val CHANNEL = "chess_capture"
         private const val NOTIFICATION_ID = 72
     }
