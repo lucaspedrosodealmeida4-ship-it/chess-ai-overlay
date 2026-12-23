@@ -8,11 +8,11 @@ android {
     compileSdk 35
 
     defaultConfig {
-        applicationId 'com.chessoverlay'
+        applicationId 'com.chessoverlay.professor'
         minSdk 26
         targetSdk 33
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '1.1'
     }
 
     // Keep Java and Kotlin bytecode targets aligned.
