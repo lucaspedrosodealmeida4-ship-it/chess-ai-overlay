@@ -115,7 +115,7 @@ class OverlayService : Service() {
             setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, 10)
         })
-        addAction(box, "⌗  Analisar tabuleiro", "A leitura automática do tabuleiro ainda não está implementada nesta versão.")
+        addAction(box, "⌗  Escanear tabuleiro", null) { startActivity(Intent(this, ScannerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         addAction(box, "➜  Desenhar seta", null) { startArrowMode() }
         addAction(box, "▣  Corrigir peças", "A identificação e correção das peças ainda estão em desenvolvimento.")
         addAction(box, "×  Fechar controles", null) { togglePanel() }
