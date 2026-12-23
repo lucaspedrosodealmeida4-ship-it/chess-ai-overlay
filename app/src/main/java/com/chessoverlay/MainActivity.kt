@@ -1,6 +1,7 @@
 package com.chessoverlay
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -89,6 +90,9 @@ class MainActivity : Activity() {
             } else Toast.makeText(this, "Permissão já liberada.", Toast.LENGTH_SHORT).show()
         }
         root.addView(permission)
+        val ai = makeButton("CONFIGURAR IA / API KEY")
+        ai.setOnClickListener { showAiSettings() }
+        root.addView(ai)
         val start = makeButton("ABRIR JOGO E ATIVAR BOLHA")
         start.setOnClickListener { launchSelected() }
         root.addView(start)
@@ -124,6 +128,27 @@ class MainActivity : Activity() {
         val p = LinearLayout.LayoutParams(-1, 52)
         p.topMargin = 8
         layoutParams = p
+    }
+
+    private fun showAiSettings() {
+        val p = getSharedPreferences("ai_config", MODE_PRIVATE)
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(20, 8, 20, 4) }
+        fun addField(label: String, value: String, secret: Boolean = false): EditText {
+            box.addView(TextView(this).apply { text = label; setTextColor(Color.BLUE) })
+            val e = EditText(this).apply { setSingleLine(true); setText(value); hint = label; setTextColor(Color.WHITE) }
+            if (secret) e.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            box.addView(e, LinearLayout.LayoutParams(-1, 50)); return e
+        }
+        val url = addField("URL da API (ex.: https://api.openai.com/v1)", p.getString("url", "https://api.openai.com/v1") ?: "")
+        val model = addField("Modelo (ex.: gpt-4o-mini)", p.getString("model", "") ?: "")
+        val key = addField("API Key", p.getString("key", "") ?: "", true)
+        box.addView(TextView(this).apply { text = "Funciona com provedores compatíveis com o formato da API OpenAI. Outros provedores podem usar formatos diferentes. A chave é guardada localmente no aparelho."; setTextColor(Color.GRAY); textSize = 11f })
+        AlertDialog.Builder(this).setTitle("CONFIGURAR INTELIGÊNCIA ARTIFICIAL")
+            .setView(box).setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar") { _, _ ->
+                p.edit().putString("url", url.text.toString().trim()).putString("model", model.text.toString().trim()).putString("key", key.text.toString().trim()).apply()
+                Toast.makeText(this, "Configuração salva.", Toast.LENGTH_SHORT).show()
+            }.show()
     }
 
     private fun loadApps() {
