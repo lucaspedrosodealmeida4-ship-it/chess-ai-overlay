@@ -92,7 +92,7 @@ class MainActivity : Activity() {
         }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
         (root.getChildAt(root.childCount - 1) as? ListView)?.emptyView = empty
-        root.addView(empty, LinearLayout.LayoutParams(-1, 0))
+        root.addView(empty, LinearLayout.LayoutParams(-1, 0, 1f))
         val permission = makeButton("PERMITIR BOLHA FLUTUANTE")
         permission.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
