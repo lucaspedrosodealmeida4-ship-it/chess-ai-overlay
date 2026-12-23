@@ -28,6 +28,7 @@ import android.widget.Toast
 class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var search: EditText
+    private var allApps: List<Pair<String, String>> = emptyList()
     private var apps: List<Pair<String, String>> = emptyList()
     private var filteredApps: List<Pair<String, String>> = emptyList()
     private lateinit var adapter: AppAdapter
@@ -54,14 +55,14 @@ class MainActivity : Activity() {
         }
         root.addView(title)
         root.addView(TextView(this).apply {
-            text = "SELECIONE SEU JOGO"
+            text = "JOGOS DE XADREZ • DETECÇÃO AUTOMÁTICA"
             textSize = 12f
             letterSpacing = .16f
             setTextColor(Color.rgb(104, 164, 255))
             setPadding(2, 5, 0, 16)
         })
         search = EditText(this).apply {
-            hint = "Digite o nome do jogo..."
+            hint = "Buscar outro app instalado..."
             setSingleLine(true)
             textSize = 15f
             setTextColor(Color.WHITE)
@@ -82,7 +83,16 @@ class MainActivity : Activity() {
         adapter = AppAdapter()
         list.adapter = adapter
         list.choiceMode = ListView.CHOICE_MODE_SINGLE
+        val empty = TextView(this).apply {
+            text = "Nenhum jogo de xadrez encontrado instalado. Use a busca para localizar outro app."
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(190, 205, 230))
+            setPadding(24, 20, 24, 20)
+        }
         root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        (root.getChildAt(root.childCount - 1) as? ListView)?.emptyView = empty
+        root.addView(empty, LinearLayout.LayoutParams(-1, 0))
         val permission = makeButton("PERMITIR BOLHA FLUTUANTE")
         permission.setOnClickListener {
             if (!Settings.canDrawOverlays(this)) {
@@ -101,7 +111,7 @@ class MainActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val q = s?.toString()?.trim()?.lowercase().orEmpty()
-                filteredApps = apps.filter { it.second.lowercase().contains(q) }
+                filteredApps = if (q.isBlank()) apps else allApps.filter { it.second.lowercase().contains(q) || it.first.lowercase().contains(q) }
                 adapter.notifyDataSetChanged()
             }
             override fun afterTextChanged(s: Editable?) {}
@@ -153,13 +163,18 @@ class MainActivity : Activity() {
 
     private fun loadApps() {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        apps = packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+        allApps = packageManager.queryIntentActivities(intent, PackageManager.MATCH_ALL)
             .mapNotNull { info ->
                 val pkg = info.activityInfo.packageName
                 if (pkg == packageName) null else pkg to info.loadLabel(packageManager).toString()
             }
             .distinctBy { it.first }
             .sortedBy { it.second.lowercase() }
+        val chessTerms = listOf("chess", "xadrez", "lichess", "chess.com", "chessking", "droidfish", "chessable", "chesstempo", "magnus")
+        apps = allApps.filter { item ->
+            val searchable = (item.first + " " + item.second).lowercase()
+            chessTerms.any { searchable.contains(it) }
+        }
         filteredApps = apps
         adapter.notifyDataSetChanged()
     }
