@@ -8,10 +8,15 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -24,6 +29,8 @@ class OverlayService : Service() {
     private lateinit var wm: WindowManager
     private var bubble: View? = null
     private var panel: View? = null
+    private var arrowLayer: View? = null
+    private val handler = Handler(Looper.getMainLooper())
     private val channelId = "chess_overlay"
 
     override fun onCreate() {
@@ -109,12 +116,82 @@ class OverlayService : Service() {
             setPadding(0, 0, 0, 10)
         })
         addAction(box, "⌗  Analisar tabuleiro", "A leitura automática do tabuleiro ainda não está implementada nesta versão.")
-        addAction(box, "➜  Desenhar seta", "O modo de setas será adicionado na próxima etapa.")
+        addAction(box, "➜  Desenhar seta", null) { startArrowMode() }
         addAction(box, "▣  Corrigir peças", "A identificação e correção das peças ainda estão em desenvolvimento.")
         addAction(box, "×  Fechar controles", null) { togglePanel() }
         val lp = params(260, WindowManager.LayoutParams.WRAP_CONTENT).apply { x = 94; y = 220 }
         panel = box
         wm.addView(box, lp)
+    }
+
+
+    private fun startArrowMode() {
+        panel?.let { runCatching { wm.removeView(it) } }
+        panel = null
+        arrowLayer?.let { runCatching { wm.removeView(it) } }
+        val drawing = object : View(this) {
+            private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(35, 135, 255)
+                strokeWidth = 12f
+                style = Paint.Style.STROKE
+                strokeCap = Paint.Cap.ROUND
+            }
+            private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0x66358BFF
+                style = Paint.Style.FILL
+            }
+            private var sx = 0f
+            private var sy = 0f
+            private var ex = 0f
+            private var ey = 0f
+            private var active = false
+            override fun onDraw(canvas: Canvas) {
+                super.onDraw(canvas)
+                if (sx == 0f && sy == 0f && ex == 0f && ey == 0f) return
+                canvas.drawCircle(ex, ey, 27f, fill)
+                canvas.drawLine(sx, sy, ex, ey, line)
+                val angle = kotlin.math.atan2((ey - sy).toDouble(), (ex - sx).toDouble())
+                val head = 34f
+                val path = Path().apply {
+                    moveTo(ex, ey)
+                    lineTo((ex - head * kotlin.math.cos(angle - 0.55)).toFloat(), (ey - head * kotlin.math.sin(angle - 0.55)).toFloat())
+                    moveTo(ex, ey)
+                    lineTo((ex - head * kotlin.math.cos(angle + 0.55)).toFloat(), (ey - head * kotlin.math.sin(angle + 0.55)).toFloat())
+                }
+                canvas.drawPath(path, line)
+            }
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        sx = event.x; sy = event.y; ex = sx; ey = sy
+                        active = true; invalidate(); return true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        ex = event.x; ey = event.y; invalidate(); return true
+                    }
+                    MotionEvent.ACTION_UP -> {
+                        ex = event.x; ey = event.y; active = false; invalidate()
+                        Toast.makeText(this@OverlayService, "Seta azul desenhada.", Toast.LENGTH_SHORT).show()
+                        handler.postDelayed({
+                            arrowLayer?.let { runCatching { wm.removeView(it) } }
+                            arrowLayer = null
+                        }, 3500)
+                        return true
+                    }
+                }
+                return true
+            }
+        }
+        arrowLayer = drawing
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        wm.addView(drawing, lp)
+        Toast.makeText(this, "Arraste da peça até a casa de destino. A seta some após 3,5 segundos.", Toast.LENGTH_LONG).show()
     }
 
     private fun addAction(parent: LinearLayout, label: String, message: String?, action: (() -> Unit)? = null) {
@@ -132,6 +209,7 @@ class OverlayService : Service() {
     override fun onDestroy() {
         panel?.let { runCatching { wm.removeView(it) } }; panel = null
         bubble?.let { runCatching { wm.removeView(it) } }; bubble = null
+        arrowLayer?.let { runCatching { wm.removeView(it) } }; arrowLayer = null
         super.onDestroy()
     }
 
