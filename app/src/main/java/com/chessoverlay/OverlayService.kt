@@ -117,7 +117,13 @@ class OverlayService : Service() {
             setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD
             setPadding(0, 0, 0, 10)
         })
-        addAction(box, "⌗  Escanear tabuleiro", null) { startActivity(Intent(this, ScannerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        addAction(box, "●  Iniciar professor ao vivo", null) { startActivity(Intent(this, ScannerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        addAction(box, "■  Parar captura ao vivo", null) {
+            val stop = Intent(this, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_STOP)
+            startService(stop)
+            Toast.makeText(this, "Captura ao vivo encerrada.", Toast.LENGTH_SHORT).show()
+        }
+        addAction(box, "⌗  Scanner (captura ao vivo)", null) { startActivity(Intent(this, ScannerActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         addAction(box, "➜  Desenhar seta", null) { startArrowMode() }
         addAction(box, "▣  Corrigir peças", "A identificação e correção das peças ainda estão em desenvolvimento.")
         addAction(box, "×  Fechar controles", null) { togglePanel() }
