@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 
 class ScannerActivity : Activity() {
     private val requestCode = 4102
@@ -50,6 +51,7 @@ class ScannerActivity : Activity() {
                 putExtra(OverlayService.EXTRA_RESULT_DATA, data)
             }
             startService(service)
+            Toast.makeText(this, "Permissão recebida. A captura e o recorte do tabuleiro ainda precisam ser conectados.", Toast.LENGTH_LONG).show()
             finish()
         } else {
             finish()
