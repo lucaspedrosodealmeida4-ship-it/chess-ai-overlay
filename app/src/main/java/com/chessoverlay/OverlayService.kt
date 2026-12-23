@@ -99,6 +99,8 @@ class OverlayService : Service() {
         }
         bubble = view
         wm.addView(view, params(62, 62))
+        val pulse = android.view.animation.ScaleAnimation(1f, 1.08f, 1f, 1.08f, 1, .5f, 1, .5f).apply { duration = 900; repeatMode = android.view.animation.Animation.REVERSE; repeatCount = android.view.animation.Animation.INFINITE }
+        view.startAnimation(pulse)
     }
 
     private fun togglePanel() {
@@ -204,6 +206,8 @@ class OverlayService : Service() {
             }
         }
         parent.addView(item)
+        item.alpha = 0f
+        item.animate().alpha(1f).setDuration(260).start()
     }
 
     override fun onDestroy() {
